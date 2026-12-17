@@ -16,8 +16,14 @@ apiClient.interceptors.response.use(
         window.location.assign('/login');
       }
     }
-    const message = err.response?.data?.error || err.message || 'Request failed';
-    return Promise.reject(new Error(message));
+    // A message the server chose to send is worth showing the participant
+    // verbatim; an axios transport message ("Network Error") is not. Tagging
+    // which is which lets callers show the real reason when there is one and
+    // fall back to a connection message when the request never landed.
+    const serverMessage: string | undefined = err.response?.data?.error;
+    const error = new Error(serverMessage || err.message || 'Request failed');
+    (error as Error & { fromServer?: boolean }).fromServer = Boolean(serverMessage);
+    return Promise.reject(error);
   },
 );
 

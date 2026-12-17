@@ -35,7 +35,9 @@ export async function analyzeVideo(req: Request, res: Response) {
   // was switched off stays off limits even after it is switched back on.
   if (!video.aiConsentAtRecording) {
     return res.status(403).json({
-      error: 'This video was recorded with AI analysis turned off, so it cannot be analyzed.',
+      error:
+        'This video was recorded while AI analysis was turned off, so it cannot be analyzed. ' +
+        'That applies even if AI analysis is turned on later.',
     });
   }
 
@@ -102,7 +104,9 @@ export async function analyzeVideoSetSummary(req: Request, res: Response) {
   const owner = await User.findById(req.userId).select('aiConsent');
   if (owner?.aiConsent !== 'agreed') {
     return res.status(403).json({
-      error: 'AI analysis is turned off. Turn it on in Settings to generate a text report.',
+      error:
+        'Text reports need AI analysis, which is turned off. You can turn it on in Settings — ' +
+        'it will apply to videos you record from then on.',
     });
   }
 
@@ -182,7 +186,10 @@ export async function analyzeVideoSetSummary(req: Request, res: Response) {
 
   if (!transcripts.some(t => t.trim())) {
     return res.status(400).json({
-      error: 'No videos in this set can be analyzed. They were all recorded with AI analysis turned off.',
+      error:
+        'None of the videos in this set can be included in a text report, because they were ' +
+        'recorded while AI analysis was turned off. Videos you record from now on, with AI ' +
+        'analysis on, can be included.',
     });
   }
 

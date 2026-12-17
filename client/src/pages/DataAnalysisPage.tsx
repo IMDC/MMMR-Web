@@ -82,8 +82,16 @@ export default function DataAnalysisPage() {
       await analyzeVideoSet(selectedSetId);
       await Promise.all([fetchSets(), fetchVideos()]);
       navigate(`/analysis/${selectedSetId}/report`);
-    } catch {
-      setAnalyzeError('Analysis failed. Please check your connection and try again.');
+    } catch (err) {
+      // The server explains a refusal properly — that AI is off, or that every
+      // video in the set was recorded before it was turned on. Blaming the
+      // connection for those sent people to check their wifi over a setting.
+      const fromServer = (err as Error & { fromServer?: boolean })?.fromServer;
+      setAnalyzeError(
+        fromServer && (err as Error).message
+          ? (err as Error).message
+          : 'Analysis failed. Please check your connection and try again.',
+      );
     } finally {
       setAnalyzing(false);
     }
