@@ -27,6 +27,7 @@ export interface IVideoData extends Omit<Document, 'isSelected'> {
   markupsChangedSinceAnalysis: boolean;
   videoSummary: string;
   videoTopics: string[];
+  aiConsentAtRecording: boolean;
 }
 
 const VideoDataSchema = new Schema<IVideoData>(
@@ -57,6 +58,12 @@ const VideoDataSchema = new Schema<IVideoData>(
     // above is deliberately left intact so the study can still measure how
     // often the detector was wrong; only the UI treats the video as normal.
     harmFlagDismissed: { type: Boolean, default: false },
+    // Whether the participant had AI analysis switched on when this video was
+    // recorded. Stamped once at upload and never updated: consent has to travel
+    // with the video, because switching AI on later must not reach back and
+    // send recordings made while it was off. Every GPT call checks this field
+    // rather than the account's current setting.
+    aiConsentAtRecording: { type: Boolean, default: false },
     frequencyData: { type: String, default: '' },
     bulletPointsLocked: { type: Boolean, default: false },
     // Set when pain, emotions or text comments are edited after the video has

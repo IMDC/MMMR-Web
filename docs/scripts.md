@@ -256,6 +256,35 @@ re-flagging videos a participant has already dismissed.
 It rewrites stored transcripts in place, so take a backup first if the corpus
 matters — the substitutions are listed by `--dry-run` before anything is written.
 
+### `backfillAiConsent.ts` 🟡
+
+Stamp `aiConsentAtRecording` onto videos recorded before that field existed.
+
+```bash
+npx tsx src/scripts/backfillAiConsent.ts --dry-run    # show what would change
+npx tsx src/scripts/backfillAiConsent.ts              # write
+npx tsx src/scripts/backfillAiConsent.ts --user anay  # one account
+```
+
+Each video now carries the participant's AI consent as it stood when the video
+was recorded, so switching AI on later cannot reach back and send older
+recordings to OpenAI. Videos created before the field existed have no stamp, and
+the schema default of `false` makes every one of them count as "recorded with AI
+off" — which locks existing participants out of their own text reports.
+
+**Run this once, immediately after deploying the consent change.** Until it runs,
+generating a report fails for any set made of pre-existing videos.
+
+There is no record of what consent actually was at the time, so the script
+resolves each video to its owner's *current* setting: agreed → `true`, anything
+else → `false`. For agreed accounts that matches what already happened to their
+data, since consent was never enforced before. For declined accounts it closes
+the gap going forward; it cannot unsend what already went.
+
+Only videos with no stamp at all are touched, so a video recorded after the
+change keeps its real value. One boolean per document: no Whisper, no OpenAI, no
+cost, idempotent, and safe to run again later if it was missed.
+
 ### `resetData.ts` 🔴
 
 Wipe all participant data for a clean start.

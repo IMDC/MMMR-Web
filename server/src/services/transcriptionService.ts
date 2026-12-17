@@ -37,6 +37,11 @@ export async function transcribeVideo(
   userId: string,
   videoFilename: string,
   onProgress?: ProgressCallback,
+  // Whether this video may be sent to GPT for its summary. Comes from the
+  // video's own `aiConsentAtRecording`, not the account's current setting, so a
+  // recording made while AI was off is never summarized later. Defaults to
+  // false: a caller that forgets to pass it declines rather than consents.
+  allowAiSummary = false,
 ): Promise<TranscriptionResult> {
   const emit = (stage: TranscriptionStage, progress: number, message: string) => {
     onProgress?.(stage, progress, message);
@@ -106,8 +111,13 @@ export async function transcribeVideo(
     emit('frequency_analysis', 80, 'Analyzing word frequencies...');
     const frequencyData = processTranscriptToFrequency(transcript, 1);
 
-    // Step 5: Quick AI summary (lightweight, non-blocking if it fails)
-    const summaryResult = await generateVideoSummary(transcript).catch(() => null);
+    // Step 5: Quick AI summary (lightweight, non-blocking if it fails).
+    // Skipped outright when the participant had AI off at recording time — the
+    // transcript must not reach OpenAI at all in that case, so this is a guard
+    // around the call rather than a filter on its result.
+    const summaryResult = allowAiSummary
+      ? await generateVideoSummary(transcript).catch(() => null)
+      : null;
 
     // Not 'complete': the SSE controller sends that itself once the results are
     // persisted, and its event is the one carrying the crisis payload. Emitting

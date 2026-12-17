@@ -45,7 +45,6 @@ export default function DataAnalysisPage() {
   const { videos, fetchVideos } = useVideoStore();
   const { analyzeVideoSet, clearCache } = useAnalysisStore();
   const user = useAuthStore(s => s.user);
-  const updatePreferences = useAuthStore(s => s.updatePreferences);
   const [selectedSetId, setSelectedSetId] = useState(searchParams.get('setId') || '');
 
   const selectSet = (id: string) => {
@@ -56,7 +55,6 @@ export default function DataAnalysisPage() {
   const aiGlobalEnabled = user?.aiConsent === 'agreed';
 
   // Modal states
-  const [showConsentModal, setShowConsentModal] = useState(false);
   const [analyzing, setAnalyzing] = useState(false);
   const [analyzeError, setAnalyzeError] = useState<string | null>(null);
 
@@ -91,41 +89,35 @@ export default function DataAnalysisPage() {
     }
   };
 
+  // A report that already exists stays readable forever, whatever AI is set to
+  // now — it was generated while AI was on, and reading it sends nothing to
+  // OpenAI. Only making a new one is gated.
+  const hasReport = !!selectedSet?.isSummaryGenerated;
+  const reportBlocked = !aiGlobalEnabled && !hasReport;
+
   // ── Card click ────────────────────────────────────────────────────
   const handleCardClick = async (id: string) => {
     if (id !== 'report') {
       navigate(`/analysis/${selectedSetId}/${id}`);
       return;
     }
-    // Already have a report
-    if (selectedSet?.isSummaryGenerated) {
-      const hasNew = setVideos.some(v => v.isTranscribed && !v.bulletPointsLocked);
+    if (hasReport) {
+      // Only videos recorded with AI on can be added to a report, and only
+      // while AI is still on — otherwise open what is already there rather
+      // than quietly running a fresh analysis the participant did not allow.
+      const hasNew =
+        aiGlobalEnabled &&
+        setVideos.some(v => v.isTranscribed && !v.bulletPointsLocked && v.aiConsentAtRecording);
       if (hasNew) {
-        // New unanalyzed videos — show overlay, run incremental analysis, then navigate
         await runAnalysisAndNavigate();
       } else {
-        // All videos already analyzed — open instantly
         navigate(`/analysis/${selectedSetId}/report`);
       }
       return;
     }
-    // Need to generate — check global preference
-    if (aiGlobalEnabled) {
-      await runAnalysisAndNavigate();
-    } else {
-      setShowConsentModal(true);
-    }
-  };
-
-  // ── Consent modal responses ───────────────────────────────────────
-  const handleConsentYes = async () => {
-    setShowConsentModal(false);
-    await runAnalysisAndNavigate();
-  };
-
-  const handleConsentYesForAll = async () => {
-    updatePreferences({ aiConsent: 'agreed', autoTranscribe: true });
-    setShowConsentModal(false);
+    // No report yet: generating one needs AI on. The card is disabled in this
+    // state, so this is the backstop rather than the thing the user hits.
+    if (!aiGlobalEnabled) return;
     await runAnalysisAndNavigate();
   };
 
@@ -172,19 +164,40 @@ export default function DataAnalysisPage() {
         {/* Analysis cards */}
         {selectedSetId && (
           <div className="grid grid-cols-2 gap-3">
-            {analysisCards.map(({ id, label, description, icon: Icon, color }) => (
-              <button
-                key={id}
-                onClick={() => handleCardClick(id)}
-                className="card flex flex-col items-center text-center hover:shadow-md transition-shadow active:scale-[0.98]"
-              >
-                <div className={`w-14 h-14 rounded-2xl flex items-center justify-center mb-3 ${color}`}>
-                  <Icon size={26} />
-                </div>
-                <h3 className="font-semibold text-gray-800">{label}</h3>
-                <p className="text-xs text-gray-500 mt-1 leading-relaxed">{description}</p>
-              </button>
-            ))}
+            {analysisCards.map(({ id, label, description, icon: Icon, color }) => {
+              const disabled = id === 'report' && reportBlocked;
+              return (
+                <button
+                  key={id}
+                  onClick={() => handleCardClick(id)}
+                  disabled={disabled}
+                  aria-describedby={disabled ? 'report-disabled-reason' : undefined}
+                  className={`card flex flex-col items-center text-center transition-shadow ${
+                    disabled
+                      ? 'opacity-60 cursor-not-allowed'
+                      : 'hover:shadow-md active:scale-[0.98]'
+                  }`}
+                >
+                  <div
+                    className={`w-14 h-14 rounded-2xl flex items-center justify-center mb-3 ${
+                      disabled ? 'bg-gray-100 text-gray-400' : color
+                    }`}
+                  >
+                    <Icon size={26} aria-hidden="true" />
+                  </div>
+                  <h3 className={`font-semibold ${disabled ? 'text-gray-500' : 'text-gray-800'}`}>{label}</h3>
+                  {/* The reason replaces the description rather than sitting next
+                      to it: greying out alone would convey the state by colour. */}
+                  {disabled ? (
+                    <p id="report-disabled-reason" className="text-xs text-gray-500 mt-1 leading-relaxed">
+                      Needs AI analysis. Turn it on in Settings to generate a report.
+                    </p>
+                  ) : (
+                    <p className="text-xs text-gray-500 mt-1 leading-relaxed">{description}</p>
+                  )}
+                </button>
+              );
+            })}
           </div>
         )}
 
@@ -196,42 +209,6 @@ export default function DataAnalysisPage() {
         )}
       </div>
 
-      {/* ── Per-set AI consent modal ── */}
-      {showConsentModal && (
-        <div
-          className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4"
-          role="presentation"
-          onClick={() => setShowConsentModal(false)}
-          onKeyDown={e => e.key === 'Escape' && setShowConsentModal(false)}
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="consent-modal-title"
-            className="bg-white rounded-2xl shadow-2xl w-full max-w-sm p-6 max-h-[90dvh] overflow-y-auto"
-            onClick={e => e.stopPropagation()}
-          >
-            <h2 id="consent-modal-title" className="font-bold text-gray-800 mb-2">Use AI for Text Report?</h2>
-            <p className="text-sm text-gray-600 mb-5">
-              Would you like to opt in to AI-generated text reports? This will send transcripts from the selected video set to an external AI service (ChatGPT).
-            </p>
-            <div className="flex flex-col gap-2">
-              <button onClick={handleConsentYesForAll} className="btn-primary w-full">
-                Yes, and enable for all future sets
-              </button>
-              <button onClick={handleConsentYes} className="btn-secondary w-full">
-                Yes, just this once
-              </button>
-              <button
-                onClick={() => setShowConsentModal(false)}
-                className="w-full py-2 text-sm text-gray-500 hover:text-gray-700"
-              >
-                No
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
 
       {/* ── Generating overlay ── */}
       {analyzing && (

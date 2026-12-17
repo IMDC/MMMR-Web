@@ -1,6 +1,7 @@
 import { Request, Response } from 'express';
 import { VideoData } from '../models/VideoData';
 import { VideoSet } from '../models/VideoSet';
+import { User } from '../models/User';
 import { analyzeVideoTranscript, analyzeVideoSet } from '../services/chatgptService';
 import {
   FrequencyData,
@@ -28,6 +29,14 @@ export async function analyzeVideo(req: Request, res: Response) {
 
   if (!video.transcript || !video.transcript.trim()) {
     return res.status(400).json({ error: 'Video has no transcript yet. Transcribe it first.' });
+  }
+
+  // Consent is read off the video, not the account: a recording made while AI
+  // was switched off stays off limits even after it is switched back on.
+  if (!video.aiConsentAtRecording) {
+    return res.status(403).json({
+      error: 'This video was recorded with AI analysis turned off, so it cannot be analyzed.',
+    });
   }
 
   if (skipTextReports) {
@@ -87,6 +96,16 @@ export async function analyzeVideoSetSummary(req: Request, res: Response) {
   const set = await VideoSet.findOne({ _id: videoSetId, userId: req.userId });
   if (!set) return res.status(404).json({ error: 'Video set not found' });
 
+  // A text report is never generated while AI is off. This is the server-side
+  // half of the greyed-out button in Reports: an existing report stays readable
+  // because reading it does not come through here, but nothing new is made.
+  const owner = await User.findById(req.userId).select('aiConsent');
+  if (owner?.aiConsent !== 'agreed') {
+    return res.status(403).json({
+      error: 'AI analysis is turned off. Turn it on in Settings to generate a text report.',
+    });
+  }
+
   const videos = await VideoData.find({ _id: { $in: set.videoIDs }, userId: req.userId });
 
   // Analyze each video individually so tsOutputBullet / tsOutputSentence / sentiment
@@ -98,6 +117,9 @@ export async function analyzeVideoSetSummary(req: Request, res: Response) {
   const conflicts: SentimentConflictPayload[] = [];
   for (const video of videos) {
     if (!video.transcript?.trim()) continue;
+    // Videos recorded while AI was off are skipped even on a forceAll run, and
+    // so never contribute a transcript to the set-level aggregate below.
+    if (!video.aiConsentAtRecording) continue;
     if (!forceAll && video.bulletPointsLocked) continue;
     try {
       const perVideo = await analyzeVideoTranscript(
@@ -149,9 +171,20 @@ export async function analyzeVideoSetSummary(req: Request, res: Response) {
     });
   }
 
-  const transcripts = videos.map(v => v.transcript || '');
-  const allStickers = videos.flatMap(v => Array.from(v.emotionStickers || []));
-  const painBiases = videos.map(v => getPainBias(getPainSentiment(v.numericPainScale)));
+  // The aggregate is built from consented videos only. Skipping them in the
+  // per-video loop above is not enough on its own — this call sends the
+  // transcripts to OpenAI a second time, as one batch, so an unfiltered list
+  // here would leak exactly what the loop refused to send.
+  const consented = videos.filter(v => v.aiConsentAtRecording);
+  const transcripts = consented.map(v => v.transcript || '');
+  const allStickers = consented.flatMap(v => Array.from(v.emotionStickers || []));
+  const painBiases = consented.map(v => getPainBias(getPainSentiment(v.numericPainScale)));
+
+  if (!transcripts.some(t => t.trim())) {
+    return res.status(400).json({
+      error: 'No videos in this set can be analyzed. They were all recorded with AI analysis turned off.',
+    });
+  }
 
   const result = await analyzeVideoSet(transcripts, allStickers, painBiases);
 

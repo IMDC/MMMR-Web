@@ -5,6 +5,7 @@ import { format } from 'date-fns';
 import { PieChart, Pie, Cell, Tooltip, ResponsiveContainer } from 'recharts';
 import { useAnalysisStore } from '../store/analysisStore';
 import { useVideoSetStore } from '../store/videoSetStore';
+import { useAuthStore } from '../store/authStore';
 import { useVideoStore } from '../store/videoStore';
 import { Video } from '../types';
 import SentimentBadge from '../components/common/SentimentBadge';
@@ -46,6 +47,9 @@ export default function TextReportPage() {
   const navigate = useNavigate();
   const { analyzeVideoSet } = useAnalysisStore();
   const { videoSets, fetchSets } = useVideoSetStore();
+  // Viewing an existing report never calls OpenAI, so the page itself is never
+  // gated. Regenerating does, so that one button follows the current setting.
+  const aiGlobalEnabled = useAuthStore(s => s.user?.aiConsent === 'agreed');
   const { videos, fetchVideos } = useVideoStore();
 
   const [reportFormat, setReportFormat] = useState<ReportFormat>('bullet');
@@ -197,15 +201,22 @@ export default function TextReportPage() {
                     {' '}Use Regenerate All to bring this report up to date.
                   </p>
                 )}
-                <button
-                  onClick={handleRegenerate}
-                  disabled={regenerating}
-                  className="btn-secondary text-xs py-1.5 px-3 flex items-center gap-1.5"
-                >
-                  {regenerating
-                    ? <><Loader2 size={13} className="animate-spin" aria-hidden="true" /> Regenerating...</>
-                    : 'Regenerate All'}
-                </button>
+                {aiGlobalEnabled ? (
+                  <button
+                    onClick={handleRegenerate}
+                    disabled={regenerating}
+                    className="btn-secondary text-xs py-1.5 px-3 flex items-center gap-1.5"
+                  >
+                    {regenerating
+                      ? <><Loader2 size={13} className="animate-spin" aria-hidden="true" /> Regenerating...</>
+                      : 'Regenerate All'}
+                  </button>
+                ) : (
+                  <p className="text-xs text-gray-500">
+                    This report stays available to read. Regenerating it needs AI analysis,
+                    which is turned off in Settings.
+                  </p>
+                )}
               </div>
             )}
 

@@ -3,6 +3,7 @@ import fs from 'fs';
 import path from 'path';
 import { VideoData } from '../models/VideoData';
 import { VideoSet } from '../models/VideoSet';
+import { User } from '../models/User';
 import { streamVideo } from '../utils/streamHelpers';
 import { userUploadDir } from '../utils/userPaths';
 import { transcribeVideo, TranscriptionStage } from '../services/transcriptionService';
@@ -48,12 +49,18 @@ export async function uploadVideo(req: Request, res: Response) {
     // non-fatal; duration stays 0
   }
 
+  // Stamp the participant's AI consent onto the video now, while it is being
+  // recorded. Read from the account rather than trusted from the request, and
+  // never updated afterwards — see the field's note on VideoData.
+  const owner = await User.findById(userId).select('aiConsent');
+
   const video = await VideoData.create({
     userId,
     title: req.body.title || new Date().toLocaleString(),
     filename,
     duration,
     datetimeRecorded: new Date(),
+    aiConsentAtRecording: owner?.aiConsent === 'agreed',
   });
 
   res.status(201).json(video);
@@ -151,7 +158,7 @@ export async function transcribeVideoById(req: Request, res: Response) {
   }
 
   try {
-    const result = await transcribeVideo(req.userId!, video.filename);
+    const result = await transcribeVideo(req.userId!, video.filename, undefined, video.aiConsentAtRecording);
 
     await VideoData.findByIdAndUpdate(video._id, {
       transcript: result.transcript,
@@ -191,7 +198,7 @@ export async function transcriptionStatus(req: Request, res: Response) {
   };
 
   try {
-    const result = await transcribeVideo(req.userId!, video.filename, send);
+    const result = await transcribeVideo(req.userId!, video.filename, send, video.aiConsentAtRecording);
 
     await VideoData.findByIdAndUpdate(video._id, {
       transcript: result.transcript,

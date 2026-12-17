@@ -27,6 +27,12 @@ export interface Video {
   markupsChangedSinceAnalysis: boolean;
   videoSummary: string;
   videoTopics: string[];
+  /**
+   * Whether AI analysis was on when this video was recorded. Stamped once at
+   * upload and never changed, so turning AI on later does not make older
+   * recordings eligible.
+   */
+  aiConsentAtRecording: boolean;
   createdAt: string;
   updatedAt: string;
 }
