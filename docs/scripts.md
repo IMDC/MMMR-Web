@@ -37,7 +37,7 @@ Export one participant's videos and Mongo records from the VPS to your machine,
 for when they finish the study.
 
 ```bash
-./scripts/export-participant.sh <24-char-hex-id>          # from the project root
+./scripts/export-participant.sh <24-char-hex-id>          # from the project root, this is the user's object ID
 ./scripts/export-participant.sh <id> --videos-only        # skip the Mongo half
 ./scripts/export-participant.sh <id> --out /Volumes/Drive # somewhere else
 ```
@@ -51,12 +51,77 @@ Read-only on the source: it never modifies or deletes the participant's live
 data. If verification fails it keeps the server copy so a bad transfer cannot
 lose you the only verified source.
 
-Environment: `MMMR_SSH_HOST`, `MMMR_SSH_PORT` override the defaults.
+Once the checksums pass it records the export in a ledger on the server
+(`.mmmr/export-ledger.tsv` in the SSH home): when, which participant, how many
+files, who ran it, and whether it was a full or `--videos-only` export.
+`delete-participant.sh` reads that to tell you whether a participant has been
+exported before it destroys their data. Only successful exports are recorded;
+if the write fails the script says so, and the export is still valid.
+
+Environment: `MMMR_SSH_HOST`, `MMMR_SSH_PORT`, `MMMR_LEDGER` override the
+defaults.
 
 **Windows:** run from Git Bash, or use `scripts\export-participant.bat`, a thin
 wrapper around the same script. PowerShell and `cmd` cannot run it directly.
 
 Full walkthrough and the manual equivalent: [`extraction.md`](extraction.md).
+
+### `scripts/delete-participant.sh` 🔴
+
+Permanently delete one participant's account and all of their data from the
+VPS — Mongo records and video files both. For a withdrawal or erasure request.
+
+```bash
+./scripts/delete-participant.sh <id> --dry-run   # show the account and the plan
+./scripts/delete-participant.sh <id>             # delete, after two confirmations
+```
+
+**There is no undo** — no undelete, no snapshot, no rollback — and **this
+script keeps no backup of any kind.** Taking the copy is
+`export-participant.sh`'s job; this one only destroys.
+
+First it shows you the whole account: username, display name, id, when it was
+created, their AI-consent answer, videos and how many are transcribed, how many
+are flagged for harm, **every video set by name with its own video count**,
+contacts, shares, live sessions, and the files and size on disk.
+
+Then it reports whether the participant has been exported, by reading the
+export ledger each successful `export-participant.sh` run writes on the server
+(`.mmmr/export-ledger.tsv` in the SSH home). It warns if that export is
+smaller than the account is now, or was taken with `--videos-only`.
+
+That check is advisory, not a gate — an erasure request is a legitimate reason
+for no copy to exist. It changes how hard the confirmation is instead:
+
+| Export ledger says | Second confirmation asks for |
+|---|---|
+| Exported | Type `y` |
+| No export on record | **Type the participant's username** |
+
+Both paths ask twice: a plain `[y/N]`, then a prompt that spells out in full
+what is about to be destroyed.
+
+Afterwards it re-counts every collection, confirms the upload folder is gone,
+and writes a `deletion-receipt-<user>-<id>-<date>.txt` for the study's records.
+
+Deletes `users`, `videodatas`, `videosets`, `contacts`, `sharedcontents`,
+matching `sessions` (on `userId` or `pendingUserId`), and
+`/app/uploads/videos/<id>/`. Leaves `appsettings` alone (global, no per-user
+data).
+
+With password auth you are prompted **once** — every step shares one
+multiplexed SSH connection.
+
+One step it cannot do for you: **remove the participant from
+`participants.tsv`**, or the next `seedUsers.ts` run recreates the account.
+The script prints this reminder every time.
+
+Environment: `MMMR_SSH_HOST`, `MMMR_SSH_PORT`, `MMMR_LEDGER` override the
+defaults.
+
+**Windows:** run from Git Bash, or use `scripts\delete-participant.bat`.
+
+Full runbook, including the export ledger: [`deletion.md`](deletion.md).
 
 ---
 

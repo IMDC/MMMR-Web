@@ -16,9 +16,9 @@ can be done either on the VPS or through Compass, whichever you prefer.
 ```
 
 Run it from your laptop. It checks the participant, shows you who they are and
-what will be copied, stops if anything looks wrong, pulls the archive down,
-verifies every file byte-for-byte, and offers to clear the staging copy off the
-server.
+what will be copied, stops if anything looks wrong, pulls the videos down one
+at a time — naming the one in flight, with a progress bar and an ETA — verifies
+every file byte-for-byte, and offers to clear the staging copy off the server.
 
 Options: `--videos-only` to skip the Mongo export, `--out <dir>` to put it
 somewhere other than `~/Desktop`. If your SSH details differ, set
