@@ -35,7 +35,7 @@ This README covers **running the app locally on macOS or Windows** for developme
 | Backend | Node.js + Express + TypeScript (run directly with `tsx`) |
 | Database | MongoDB (local), Mongoose ODM |
 | Sessions | `express-session` + `connect-mongo` (session store lives in MongoDB) |
-| AI | OpenAI **GPT-5** (analysis) + **Whisper** (transcription) |
+| AI | OpenAI **GPT-5.2** (analysis) + **Whisper** (transcription) |
 | Media | FFmpeg (audio extraction), Multer (file upload) |
 | Charts | Recharts, wordcloud2.js (`wordcloud`) |
 
@@ -124,7 +124,7 @@ ffmpeg -version
 
 ### 4. An OpenAI API key
 
-Transcription (Whisper) and analysis (GPT-5) are both OpenAI API calls, so the app needs
+Transcription (Whisper) and analysis (GPT-5.2) are both OpenAI API calls, so the app needs
 a key with billing enabled.
 
 1. Sign in at <https://platform.openai.com>
@@ -194,8 +194,8 @@ node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"
 | `MAX_FILE_SIZE_MB` | `500` | No. |
 | `NODE_ENV` | `development` | No. |
 | `CORS_ORIGIN` | `http://localhost:3000` | No. |
-| `OPENAI_MODEL` | `gpt-5` | No. |
-| `OPENAI_REASONING_EFFORT` | `minimal` | No. Keeps GPT-5 fast and cheap. |
+| `OPENAI_MODEL` | `gpt-5.2` | No. |
+| `OPENAI_REASONING_EFFORT` | `none` | No. Spends zero reasoning tokens, keeping analysis fast and cheap. |
 | `OPENAI_MAX_COMPLETION_TOKENS` | `1500` | No. |
 | `SECURE_COOKIES` | `false` | No — must stay off over plain `http://localhost`. |
 | `TRUST_PROXY` | `0` in development | No. |

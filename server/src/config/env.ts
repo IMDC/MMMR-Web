@@ -34,10 +34,20 @@ export const config = {
   // rolled back to gpt-4o) on the VPS without a rebuild. Note: gpt-4o needs
   // the legacy `max_tokens`/`temperature` params, so a rollback also means
   // reverting the request body in chatgptService.
-  openAiModel: process.env.OPENAI_MODEL || 'gpt-5',
-  // 'minimal' keeps GPT-5 closest to gpt-4o: it spends no reasoning tokens,
-  // so output length, latency and cost all stay near the old baseline.
-  openAiReasoningEffort: process.env.OPENAI_REASONING_EFFORT || 'minimal',
+  //
+  // Was plain `gpt-5` until 2026-12-17, when OpenAI retired it: every call
+  // started returning 404 model_not_found, callChatGPT logged it and returned
+  // null, and the UI silently showed no card summary and no report bullets.
+  // gpt-5.2 is the nearest successor that is not itself already scheduled for
+  // retirement (gpt-5.1 goes away in April 2027), chosen to keep output as
+  // close to the retired model as possible rather than to upgrade.
+  openAiModel: process.env.OPENAI_MODEL || 'gpt-5.2',
+  // 'none' is the new 'minimal': that value was retired along with gpt-5 and
+  // is rejected by every current model. 'none' is the only remaining effort
+  // that still spends zero reasoning tokens, so output length, latency and
+  // cost stay at the old baseline. Note the GPT-6 family has no equivalent —
+  // its lowest effort is 'low', which bills extra tokens per call.
+  openAiReasoningEffort: process.env.OPENAI_REASONING_EFFORT || 'none',
   // Ceiling only — measured visible output is 60-95 tokens, same as gpt-4o
   // under its old 400 limit. Sized well above that because on GPT-5 this
   // budget is shared with reasoning tokens, and exhausting it returns an
