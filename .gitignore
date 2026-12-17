@@ -36,3 +36,7 @@ CLAUDE.md
 # The script itself is committed; it reads the accounts from this file.
 # participants.example.tsv documents the format.
 server/participants.tsv
+
+# Local-only planning notes — never commit to the public repo.
+PHIPA-compliance-plan.md
+UStoCA.md
