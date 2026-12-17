@@ -44,6 +44,12 @@ export default function WordCloudPage() {
 
   const [showPaletteDropdown, setShowPaletteDropdown] = useState(false);
 
+  // Minimum frequency. null = use `defaultMinCount`, the silent floor derived
+  // from the set's video count. A number is a frequency the participant chose
+  // in Word Settings, which overrides the default.
+  const [minCountOverride, setMinCountOverride] = useState<number | null>(null);
+  const [draftMinCount, setDraftMinCount] = useState<number | null>(null);
+
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const wrapperRef = useRef<HTMLDivElement>(null);
   const [canvasSize, setCanvasSize] = useState({ w: 0, h: 0 });
@@ -87,7 +93,20 @@ export default function WordCloudPage() {
     if (!setId) return;
     setLoading(true);
     fetchFrequencyData(setId, 1)
-      .then(result => setAllWords(result.wordCloudData?.slice(0, 200) || []))
+      .then(result =>
+        setAllWords(
+          (result.wordCloudData || [])
+            // Numerals are dropped from the cloud: a bare "10" or "4" carries no
+            // meaning without the sentence around it, and pain ratings and times
+            // put plenty of them near the top of the counts. Numbers the speaker
+            // said as words ("six", "eight") are untouched — they are ordinary
+            // words to the tokenizer. Filtered here rather than in
+            // frequencyService so the stored counts still match the transcript
+            // verbatim and the bar graph and line graph are unaffected.
+            .filter(w => !/[0-9]/.test(w.text))
+            .slice(0, 200),
+        ),
+      )
       .finally(() => setLoading(false));
   }, [setId]);
 
@@ -96,6 +115,25 @@ export default function WordCloudPage() {
     [allWords, hiddenWords],
   );
 
+  // Default minimum frequency, by how many videos the set holds. A bigger set
+  // produces a longer tail of words said once or twice, which crowds the canvas
+  // and pushes wordcloud2 into shrinking everything to an unreadable size, so
+  // the floor rises with the set. Applied silently — the participant is not
+  // told a threshold exists unless they open Word Settings.
+  //
+  // 1-2 videos -> 1, 3-5 -> 2, 6-10 -> 3, 11+ -> 4. An empty set falls in the
+  // first bracket; it has no words to filter either way.
+  const defaultMinCount = useMemo(() => {
+    const videoCount = videoSet?.videoIDs.length ?? 0;
+    if (videoCount <= 2) return 1;
+    if (videoCount <= 5) return 2;
+    if (videoCount <= 10) return 3;
+    return 4;
+  }, [videoSet?.videoIDs.length]);
+
+  // A frequency the participant picked themselves always wins over the default.
+  const effectiveMinCount = minCountOverride ?? defaultMinCount;
+
   const modalWords = useMemo(() => {
     const q = wordSearch.toLowerCase().trim();
     return q ? allWords.filter(w => w.text.toLowerCase().includes(q)) : allWords;
@@ -103,11 +141,13 @@ export default function WordCloudPage() {
 
   // Sorted word list for wordcloud2: [[text, weight], ...]
   const wordList = useMemo((): [string, number][] =>
-    [...displayWords]
+    displayWords
+      .filter(w => w.value >= effectiveMinCount)
       .sort((a, b) => b.value - a.value)
+      // Upper bound only; the frequency floor normally lands well under this.
       .slice(0, 150)
       .map(w => [w.text, w.value]),
-  [displayWords]);
+  [displayWords, effectiveMinCount]);
 
   // Render onto canvas whenever words, palette, or size changes
   const render = useCallback(() => {
@@ -189,6 +229,7 @@ export default function WordCloudPage() {
   // shows the live state rather than a stale selection.
   const openSettings = () => {
     setDraftHidden(new Set(hiddenWords));
+    setDraftMinCount(minCountOverride);
     setWordSearch('');
     setShowSettings(true);
   };
@@ -208,11 +249,15 @@ export default function WordCloudPage() {
       // Sorted so the stored order is canonical and the key above stays stable.
       updateWordSettings(setId, { hiddenWords: [...draftHidden].sort() });
     }
+    // Batched behind Apply for the same reason the hidden list is: changing
+    // the threshold re-lays out the whole canvas, which crawls on phones.
+    if (draftMinCount !== minCountOverride) setMinCountOverride(draftMinCount);
     setShowSettings(false);
     if (setId) void flushWordSettings(setId);
   };
 
-  const draftDirty = !sameSet(draftHidden, hiddenWords);
+  const draftDirty =
+    !sameSet(draftHidden, hiddenWords) || draftMinCount !== minCountOverride;
 
   return (
     <div className="flex flex-col h-full">
@@ -275,14 +320,22 @@ export default function WordCloudPage() {
               )}
             </div>
 
-            <button
-              onClick={openSettings}
-              className="flex items-center gap-1.5 bg-mhmr-olive text-white text-xs font-semibold px-4 py-2 rounded-full hover:bg-mhmr-olive-dark transition-colors shrink-0 self-end"
-              aria-label="Open word settings"
-            >
-              <Settings size={13} aria-hidden="true" />
-              Word Settings
-            </button>
+            {/* Reads the applied threshold, not the modal draft, so it always
+                describes the cloud currently on screen. */}
+            <div className="flex flex-col items-end gap-1.5 shrink-0 self-end">
+              <button
+                onClick={openSettings}
+                className="flex items-center gap-1.5 bg-mhmr-olive text-white text-xs font-semibold px-4 py-2 rounded-full hover:bg-mhmr-olive-dark transition-colors"
+                aria-label="Open word settings"
+              >
+                <Settings size={13} aria-hidden="true" />
+                Word Settings
+              </button>
+              <p className="text-sm text-gray-600">
+                Showing words with {effectiveMinCount} or more{' '}
+                {effectiveMinCount === 1 ? 'occurrence' : 'occurrences'}.
+              </p>
+            </div>
           </div>
 
           {/* Canvas wrapper */}
@@ -299,6 +352,14 @@ export default function WordCloudPage() {
             ) : displayWords.length === 0 ? (
               <p className="text-sm text-gray-400 text-center py-16 italic">
                 All words are hidden. Open Word Settings to restore them.
+              </p>
+            ) : wordList.length === 0 ? (
+              // Reachable on a set of very short transcripts, where nothing was
+              // said often enough to clear the floor. Without this the canvas
+              // just renders blank with no explanation.
+              <p className="text-sm text-gray-400 text-center py-16 italic">
+                No words were said at least {effectiveMinCount} times in this set.
+                Lower the frequency filter in Word Settings to show more.
               </p>
             ) : (
               <div
@@ -364,6 +425,47 @@ export default function WordCloudPage() {
               >
                 <X size={20} aria-hidden="true" />
               </button>
+            </div>
+
+            {/* Min frequency row, matching the bar graph's control. Seeded with
+                the by-video-count default, which is never surfaced as such. */}
+            <div className="px-5 py-4 border-b border-gray-100 shrink-0">
+              <div className="flex items-center justify-between mb-3">
+                <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide">Frequency Filter</p>
+                {draftMinCount !== null && draftMinCount !== defaultMinCount && (
+                  <button
+                    onClick={() => setDraftMinCount(null)}
+                    className="text-xs text-mhmr-olive hover:underline font-medium"
+                  >
+                    Reset
+                  </button>
+                )}
+              </div>
+              <div className="flex items-center gap-3">
+                <label htmlFor="cloud-min-freq-input" className="text-sm text-gray-700 shrink-0">
+                  Show words appearing ≥
+                </label>
+                <input
+                  id="cloud-min-freq-input"
+                  type="number"
+                  inputMode="numeric"
+                  min={1}
+                  value={draftMinCount ?? defaultMinCount}
+                  onChange={e => {
+                    const n = parseInt(e.target.value, 10);
+                    if (!isNaN(n) && n >= 1) setDraftMinCount(n);
+                  }}
+                  className="form-input w-20 text-center"
+                  aria-label="Minimum word frequency"
+                />
+                <span className="text-sm text-gray-700 shrink-0">times</span>
+              </div>
+              {/* Mirrors the line on the cloud page, but reads the draft so it
+                  previews what Apply will do. */}
+              <p className="text-xs text-gray-400 mt-2">
+                Showing words with {draftMinCount ?? defaultMinCount} or more{' '}
+                {(draftMinCount ?? defaultMinCount) === 1 ? 'occurrence' : 'occurrences'}.
+              </p>
             </div>
 
             <div className="px-5 pt-4 pb-3 border-b border-gray-100 shrink-0 space-y-2">
